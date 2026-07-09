@@ -29,7 +29,22 @@ function AdsFlow() {
 
   const handleComplete = async () => {
     if (refCode) {
-      router.push(`/invitesuccess`);
+      // This call was missing — without it the backend never learns the
+      // referred friend actually finished watching, so the referrer's
+      // reward never gets credited and their poll never sees "verified".
+      if (user?.userId) {
+        try {
+          await referralService.completeReferralAd({
+            referredUserId: user.userId,
+            referralCode: refCode,
+          });
+        } catch {
+          // Non-blocking: still route to the reward screen even if this
+          // fails, matching the original behavior — but the call above
+          // is what makes the referrer's reward actually land.
+        }
+      }
+      router.push(`/reward?source=referral&minutes=0&for=referrer`);
     } else {
       if (user?.userId) {
         refreshMinutes((user.availableMinutes ?? 0) + REWARD_MINUTES);

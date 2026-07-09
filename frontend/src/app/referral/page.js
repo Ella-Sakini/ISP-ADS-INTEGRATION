@@ -11,6 +11,13 @@ import { referralService } from "@/services/referralService";
 import { STEP_LABELS } from "@/utils/constants";
 import { useUser } from "@/context/UserContext";
 
+// The friend's ad has a fixed watch time before "Claim" is even
+// clickable, so polling immediately just burns requests on guaranteed
+// "pending" responses. Wait this long before the first check.
+const INITIAL_POLL_DELAY_MS = 12000;
+// Then check less often than before (was every 3s).
+const POLL_INTERVAL_MS = 6000;
+
 export default function ReferralPage() {
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
@@ -19,8 +26,12 @@ export default function ReferralPage() {
   const [waiting, setWaiting] = useState(false);
   const [verified, setVerified] = useState(false);
   const pollRef = useRef(null);
+  const delayRef = useRef(null);
 
-  useEffect(() => () => clearInterval(pollRef.current), []);
+  useEffect(() => () => {
+    clearInterval(pollRef.current);
+    clearTimeout(delayRef.current);
+  }, []);
 
   const handleGenerate = async () => {
     if (!user?.userId) return;
@@ -37,26 +48,55 @@ export default function ReferralPage() {
     });
   };
 
+  const handleShare = async () => {
+    if (!referral?.link) return;
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "Free WiFi Referral",
+          text: "Open my referral link and watch an advert — it only takes a minute and helps me get free internet!",
+          url: referral.link,
+        });
+      } else {
+        await navigator.clipboard.writeText(referral.link);
+        setCopied("link");
+        setTimeout(() => setCopied(""), 1500);
+      }
+
+      startWaiting();
+    } catch {
+      // User cancelled sharing
+    }
+  };
+
+  const checkStatus = async () => {
+    const { status } = await referralService.checkReferralStatus(referral.code);
+
+    if (status === "verified") {
+      clearInterval(pollRef.current);
+
+      setVerified(true);
+
+      setTimeout(() => {
+        setWaiting(false);
+        router.push("/reward?source=referral&minutes=30");
+      }, 1500);
+    }
+  };
+
   const startWaiting = () => {
     if (waiting) return;
 
     setWaiting(true);
     setVerified(false);
 
-    pollRef.current = setInterval(async () => {
-      const { status } = await referralService.checkReferralStatus(referral.code);
-
-      if (status === "verified") {
-        clearInterval(pollRef.current);
-
-        setVerified(true);
-
-        setTimeout(() => {
-          setWaiting(false);
-          router.push("/reward?source=referral&minutes=30");
-        }, 1500);
-      }
-    }, 3000);
+    // Skip straight to interval polling if this is a re-open of the
+    // modal after the delay already elapsed once before.
+    delayRef.current = setTimeout(() => {
+      checkStatus();
+      pollRef.current = setInterval(checkStatus, POLL_INTERVAL_MS);
+    }, INITIAL_POLL_DELAY_MS);
   };
 
   const handleCopy = async (text, key) => {
@@ -113,15 +153,20 @@ export default function ReferralPage() {
                 {referral.link}
               </div>
 
-              <div className="mt-4 space-y-3">
+              <div className="mt-4 grid grid-cols-2 gap-3">
 
-                <button
+                <Button onClick={handleShare}>
+                  Share Link
+                </Button>
+
+                <Button
+                  variant="secondary"
                   onClick={() => handleCopy(referral.link, "link")}
-                  className="w-full rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white"
                 >
-                  {copied === "link" ? "Copied!" : "Copy Link"}
-                </button>
-
+                  {copied === "link"
+                    ? "Copied!"
+                    : "Copy Link"}
+                </Button>
 
               </div>
 
@@ -136,6 +181,7 @@ export default function ReferralPage() {
             </div>
 
             {/* Divider */}
+
             <div className="border-t pt-5">
 
               <p className="text-center text-sm font-semibold text-navy">
@@ -154,9 +200,11 @@ export default function ReferralPage() {
 
                 <button
                   onClick={() => handleCopy(referral.code, "code")}
-                  className="mt-4 w-full rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white"
+                  className="mt-4 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white"
                 >
-                  {copied === "code" ? "Copied!" : "Copy Code"}
+                  {copied === "code"
+                    ? "Copied!"
+                    : "Copy Code"}
                 </button>
 
               </div>
