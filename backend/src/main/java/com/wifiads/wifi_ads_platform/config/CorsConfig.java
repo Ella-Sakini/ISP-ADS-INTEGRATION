@@ -13,6 +13,7 @@ public class CorsConfig implements WebMvcConfigurer {
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(
                         "http://localhost:3000",
+                        "http://localhost:3001",
                         "http://127.0.0.1:3000",
                         "https://zuree-captive-portal.vercel.app",
                         "http://192.168.20.*:*",   // devices on the Zuree-Test VLAN

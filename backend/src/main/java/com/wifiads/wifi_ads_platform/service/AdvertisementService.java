@@ -5,6 +5,7 @@ import com.wifiads.wifi_ads_platform.dto.AdStartRequest;
 import com.wifiads.wifi_ads_platform.dto.AdvertisementResponse;
 import com.wifiads.wifi_ads_platform.entity.Advertisement;
 import com.wifiads.wifi_ads_platform.entity.AdvertisementView;
+import com.wifiads.wifi_ads_platform.entity.Referral;
 import com.wifiads.wifi_ads_platform.entity.User;
 import com.wifiads.wifi_ads_platform.repository.AdvertisementRepository;
 import com.wifiads.wifi_ads_platform.repository.AdvertisementViewRepository;
@@ -12,6 +13,7 @@ import com.wifiads.wifi_ads_platform.repository.ReferralRepository;
 import com.wifiads.wifi_ads_platform.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -73,6 +75,7 @@ public class AdvertisementService {
 
     }
 
+    @Transactional
     public String completeAdvertisement(AdCompletionRequest request){
 
         User user = userRepository.findById(request.getUserId())
@@ -82,22 +85,21 @@ public class AdvertisementService {
                 advertisementRepository.findById(request.getAdvertisementId())
                         .orElseThrow();
 
-        if(advertisementViewRepository
-                .existsByUserAndAdvertisementAndCompletedTrue(user,advertisement)){
-
-            return "Reward already claimed.";
-
-        }
-
+        // Row-level lock: a duplicate call for the same user+ad (page
+        // refresh, retry, double-click) blocks here until the first
+        // request's transaction commits, then falls into the branch below
+        // instead of double-rewarding.
         AdvertisementView view =
                 advertisementViewRepository
-                        .findByUserAndAdvertisement(user,advertisement)
+                        .findByUserAndAdvertisementForUpdate(user, advertisement)
                         .orElseThrow();
 
+        if (view.isCompleted()) {
+            return "Reward already claimed.";
+        }
+
         view.setCompleted(true);
-
         view.setCompletedAt(LocalDateTime.now());
-
         advertisementViewRepository.save(view);
 
         rewardService.rewardUser(
@@ -107,31 +109,33 @@ public class AdvertisementService {
                 "ADVERTISEMENT"
         );
 
-        referralRepository.findByReferredUser(user)
-                .ifPresent(referral -> {
-
-                    if(!referral.getRewardGiven()){
-
-                        referral.setAdCompleted(true);
-
-                        // Referrer isn't necessarily connected right now —
-                        // rewardUser falls back to their last known device.
-                        rewardService.rewardUser(
-                                referral.getReferrer(),
-                                null,
-                                30,
-                                "REFERRAL"
-                        );
-
-                        referral.setRewardGiven(true);
-
-                        referralRepository.save(referral);
-
-                    }
-
-                });
+        referralRepository.findByReferredUserForUpdate(user)
+                .ifPresent(referral -> awardReferralIfNeeded(referral));
 
         return "Advertisement completed successfully.";
+
+    }
+
+    private void awardReferralIfNeeded(Referral referral) {
+
+        if (referral.getRewardGiven()) {
+            return;
+        }
+
+        referral.setAdCompleted(true);
+
+        // Referrer isn't necessarily connected right now —
+        // rewardUser falls back to their last known device.
+        rewardService.rewardUser(
+                referral.getReferrer(),
+                null,
+                30,
+                "REFERRAL"
+        );
+
+        referral.setRewardGiven(true);
+
+        referralRepository.save(referral);
 
     }
 

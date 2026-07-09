@@ -1,35 +1,40 @@
 package com.wifiads.wifi_ads_platform.entity;
 
 import jakarta.persistence.*;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name="advertisement_views")
+@Table(name = "advertisement_views")
 @Getter
 @Setter
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Builder
-
 public class AdvertisementView {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @ManyToOne
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "advertisement_id", nullable = false)
     private Advertisement advertisement;
 
     private LocalDateTime startedAt;
 
     private LocalDateTime completedAt;
 
-    @Builder.Default
-    private Boolean completed = false;
+    @Column(nullable = false)
+    private boolean completed;
 
 }
