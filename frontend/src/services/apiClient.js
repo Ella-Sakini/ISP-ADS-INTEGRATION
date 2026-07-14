@@ -1,4 +1,4 @@
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://192.168.1.67:8080";
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://api.wifiportal.zuree-kenya.com";
 
 async function request(path, { method = "GET", body } = {}) {
   const res = await fetch(`${BASE_URL}${path}`, {
